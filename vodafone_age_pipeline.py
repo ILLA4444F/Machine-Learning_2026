@@ -100,7 +100,6 @@ def run_pipeline() -> None:
     for col in num_cols:
         X[col] = pd.to_numeric(X[col], errors="coerce")
 
-    # Стратифікація лише для класів з >= 2 об'єктами, щоб train_test_split не падав
     class_counts = pd.Series(y).value_counts()
     stratify_y = y if (class_counts >= 2).all() else None
 
@@ -125,19 +124,16 @@ def run_pipeline() -> None:
     X_test_proc = preprocessor.transform(X_test)
     print(f"Після препроцесингу: train={X_train_proc.shape}, test={X_test_proc.shape}")
 
-    # PCA (80% дисперсії)
     pca_full = PCA(random_state=42)
     X_train_pca = pca_full.fit_transform(X_train_proc)
     cum_var = np.cumsum(pca_full.explained_variance_ratio_)
     n_80 = int(np.argmax(cum_var >= 0.80) + 1)
     print(f"PCA: PC1+PC2={cum_var[1]*100:.2f}% | >=80% дисперсії: {n_80} компонент")
 
-    # Кластеризація K-Means
     n_clusters = min(len(le.classes_), max(2, len(X_train_proc) // 50))
     km = KMeans(n_clusters=n_clusters, random_state=42, n_init=10)
     _ = km.fit_predict(X_train_pca[:, :min(10, n_80)])
 
-    # t-SNE на підвибірці
     rng = np.random.RandomState(42)
     n_vis = min(2000, len(X_train_proc))
     vis_idx = rng.choice(len(X_train_proc), size=n_vis, replace=False)
@@ -151,7 +147,6 @@ def run_pipeline() -> None:
     plt.tight_layout()
     plt.show()
 
-    # Коректна кількість фолдів CV з урахуванням рідкісних класів
     min_class_count = int(pd.Series(y_train).value_counts().min())
     n_splits = max(2, min(3, min_class_count))
     cv = StratifiedKFold(n_splits=n_splits, shuffle=True, random_state=42)
@@ -210,24 +205,46 @@ def run_pipeline() -> None:
             )
         )
 
-    summary_df = pd.DataFrame(results).sort_values("F1_macro", ascending=False)
+    summary_df = pd.DataFrame(results).sort_values("F1_macro", ascending=False).reset_index(drop=True)
     print("\n=== Зведена таблиця метрик ===")
     print(summary_df.round(4).to_string(index=False))
 
-    best_name = summary_df.iloc[0]["Модель"]
+    best_row = summary_df.iloc[0]
+    best_name = best_row["Модель"]
     best_pred = preds[best_name]
+
     cm_labels = np.unique(np.concatenate([y_test, best_pred]))
     cm_names = le.classes_[cm_labels].astype(str)
+    cm_norm = confusion_matrix(y_test, best_pred, labels=cm_labels, normalize="true")
 
-    plt.figure(figsize=(8, 6))
-    sns.heatmap(
-        confusion_matrix(y_test, best_pred, labels=cm_labels),
-        annot=False, cmap="Blues",
-        xticklabels=cm_names, yticklabels=cm_names,
+    step = max(1, len(cm_names) // 15)
+    tick_pos = np.arange(0, len(cm_names), step)
+    tick_lbl = cm_names[tick_pos]
+
+    fig, axes = plt.subplots(1, 2, figsize=(16, 6), gridspec_kw={"width_ratios": [1.35, 1]})
+
+    # Левая панель: матрица ошибок, синхронизированная с лучшей моделью из summary_df
+    im = axes[0].imshow(cm_norm, cmap="Blues", vmin=0.0, vmax=1.0, aspect="auto")
+    fig.colorbar(im, ax=axes[0], label="Recall (доля в классе)")
+    axes[0].set_xticks(tick_pos)
+    axes[0].set_xticklabels(tick_lbl, rotation=45, ha="right")
+    axes[0].set_yticks(tick_pos)
+    axes[0].set_yticklabels(tick_lbl)
+    axes[0].set_title(
+        f"Матриця помилок — {best_name} "
+        f"(F1_macro={best_row['F1_macro']:.4f}, Acc={best_row['Accuracy']:.4f})"
     )
-    plt.title(f"Матриця помилок — {best_name}")
-    plt.xlabel("Передбачений клас")
-    plt.ylabel("Справжній клас")
+    axes[0].set_xlabel("Передбачений клас")
+    axes[0].set_ylabel("Справжній клас")
+
+    # Правая панель: метрики всех моделей в том же порядке, что и в summary_df
+    plot_df = summary_df.set_index("Модель")[["Accuracy", "F1_macro", "F1_weighted"]].iloc[::-1]
+    plot_df.plot(kind="barh", ax=axes[1])
+    axes[1].set_xlim(0.0, 1.0)
+    axes[1].set_title("Порівняння моделей (синхронізовано з таблицею)")
+    axes[1].set_xlabel("Значення метрики")
+    axes[1].grid(axis="x", linestyle="--", alpha=0.5)
+
     plt.tight_layout()
     plt.show()
 
