@@ -37,7 +37,7 @@ def find_dataset_file() -> str:
         and "feature_dictionary" not in os.path.basename(f).lower()
     ]
     if not filtered:
-        raise FileNotFoundError("Не найден CSV/Parquet-файл датасета Vodafone Age.")
+        raise FileNotFoundError("Не знайдено CSV/Parquet-файл датасету Vodafone Age.")
     return filtered[0]
 
 
@@ -58,14 +58,14 @@ def detect_target_column(df: pd.DataFrame) -> str:
         if any(k in c.lower() for k in ("target", "age_group", "age", "class", "label"))
     ]
     if not candidates:
-        raise ValueError("Не удалось автоматически определить целевую колонку возрастной группы.")
+        raise ValueError("Не вдалося автоматично визначити цільову колонку вікової групи.")
     return candidates[0]
 
 
 def run_pipeline() -> None:
     data_path = find_dataset_file()
     df = load_data(data_path)
-    print(f"Загружено: {data_path} | Форма: {df.shape}")
+    print(f"Завантажено: {data_path} | Форма: {df.shape}")
 
     na_pct = (df.isna().mean() * 100).sort_values(ascending=False)
     id_cols = [c for c in ("user_hash", "id", "ID") if c in df.columns]
@@ -74,7 +74,7 @@ def run_pipeline() -> None:
 
     target_col = detect_target_column(df_clean)
     df_clean = df_clean.dropna(subset=[target_col]).copy()
-    print(f"Целевая колонка: {target_col} | Уникальных классов: {df_clean[target_col].nunique()}")
+    print(f"Цільова колонка: {target_col} | Унікальних класів: {df_clean[target_col].nunique()}")
 
     le = LabelEncoder()
     y = le.fit_transform(df_clean[target_col].astype(str))
@@ -100,7 +100,7 @@ def run_pipeline() -> None:
     for col in num_cols:
         X[col] = pd.to_numeric(X[col], errors="coerce")
 
-    # Стратификация только для классов с >= 2 объектами, чтобы train_test_split не падал
+    # Стратифікація лише для класів з >= 2 об'єктами, щоб train_test_split не падав
     class_counts = pd.Series(y).value_counts()
     stratify_y = y if (class_counts >= 2).all() else None
 
@@ -123,21 +123,21 @@ def run_pipeline() -> None:
 
     X_train_proc = preprocessor.fit_transform(X_train)
     X_test_proc = preprocessor.transform(X_test)
-    print(f"После препроцессинга: train={X_train_proc.shape}, test={X_test_proc.shape}")
+    print(f"Після препроцесингу: train={X_train_proc.shape}, test={X_test_proc.shape}")
 
-    # PCA (80% дисперсии)
+    # PCA (80% дисперсії)
     pca_full = PCA(random_state=42)
     X_train_pca = pca_full.fit_transform(X_train_proc)
     cum_var = np.cumsum(pca_full.explained_variance_ratio_)
     n_80 = int(np.argmax(cum_var >= 0.80) + 1)
-    print(f"PCA: PC1+PC2={cum_var[1]*100:.2f}% | >=80% дисперсии: {n_80} компонент")
+    print(f"PCA: PC1+PC2={cum_var[1]*100:.2f}% | >=80% дисперсії: {n_80} компонент")
 
-    # Кластеризация K-Means
+    # Кластеризація K-Means
     n_clusters = min(len(le.classes_), max(2, len(X_train_proc) // 50))
     km = KMeans(n_clusters=n_clusters, random_state=42, n_init=10)
     _ = km.fit_predict(X_train_pca[:, :min(10, n_80)])
 
-    # t-SNE на подвыборке
+    # t-SNE на підвибірці
     rng = np.random.RandomState(42)
     n_vis = min(2000, len(X_train_proc))
     vis_idx = rng.choice(len(X_train_proc), size=n_vis, replace=False)
@@ -146,12 +146,12 @@ def run_pipeline() -> None:
 
     plt.figure(figsize=(8, 5))
     sc = plt.scatter(X_vis_tsne[:, 0], X_vis_tsne[:, 1], c=y_train[vis_idx], cmap="tab10", s=10, alpha=0.7)
-    plt.colorbar(sc, label="Класс")
-    plt.title("t-SNE визуализация абонентов Vodafone")
+    plt.colorbar(sc, label="Клас")
+    plt.title("t-SNE візуалізація абонентів Vodafone")
     plt.tight_layout()
     plt.show()
 
-    # Корректное число фолдов CV с учётом редких классов
+    # Коректна кількість фолдів CV з урахуванням рідкісних класів
     min_class_count = int(pd.Series(y_train).value_counts().min())
     n_splits = max(2, min(3, min_class_count))
     cv = StratifiedKFold(n_splits=n_splits, shuffle=True, random_state=42)
@@ -211,7 +211,7 @@ def run_pipeline() -> None:
         )
 
     summary_df = pd.DataFrame(results).sort_values("F1_macro", ascending=False)
-    print("\n=== Сводная таблица метрик ===")
+    print("\n=== Зведена таблиця метрик ===")
     print(summary_df.round(4).to_string(index=False))
 
     best_name = summary_df.iloc[0]["Модель"]
@@ -225,9 +225,9 @@ def run_pipeline() -> None:
         annot=False, cmap="Blues",
         xticklabels=cm_names, yticklabels=cm_names,
     )
-    plt.title(f"Confusion Matrix — {best_name}")
-    plt.xlabel("Предсказанный класс")
-    plt.ylabel("Истинный класс")
+    plt.title(f"Матриця помилок — {best_name}")
+    plt.xlabel("Передбачений клас")
+    plt.ylabel("Справжній клас")
     plt.tight_layout()
     plt.show()
 
